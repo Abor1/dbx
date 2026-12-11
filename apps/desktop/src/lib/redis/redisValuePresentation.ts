@@ -5,6 +5,8 @@ import { formatLooseJsonText } from "@/lib/common/looseJsonFormat";
 import type { RedisBlob, RedisCollectionPage, RedisHashItem, RedisListItem, RedisSetItem, RedisValue, RedisZsetItem } from "@/lib/backend/api";
 import { decodeMsgpack, decodePhpSerialized, decodePickle, isPickleMagic, parseJavaSerializedDetail, type RedisJavaSerializedDetail, type RedisMsgpackDetail, type RedisPhpSerializedDetail, type RedisPickleDetail } from "@/lib/redis/codec";
 
+import { parseCleanJavaJson } from "@/lib/redis/codec/javaSerialized";
+
 export type RedisValueView = "utf8" | "ascii" | "binary" | "json" | "unicodejson" | "yaml" | "xml" | "hex" | "base64";
 export type RedisValueCodec = "none" | "gzip" | "zlib" | "deflate" | "base64" | "msgpack" | "pickle" | "phpserialize" | "protobuf" | "javaserialize";
 export type RedisValueFormat = RedisValueView;
@@ -141,22 +143,8 @@ export function redisHashValuePreview(blob: RedisBlob, decodeJava: boolean): str
   if (!decodeJava || !encoded.startsWith("rO0AB") || encoded.length > 16_384) return redisBlobDisplayPreview(blob);
   if (javaPreviewCache.has(blob)) return javaPreviewCache.get(blob) ?? redisBlobDisplayPreview(blob);
 
-  const detail = parseJavaSerializedDetail(decodeRedisBlob(blob));
-  let preview: string | null = null;
-  if (detail) {
-    const value = detail.value;
-    if (value !== null && typeof value === "object") {
-      const object = value as Record<string, unknown>;
-      const type = typeof object.$class === "string" ? object.$class.slice(object.$class.lastIndexOf(".") + 1) : undefined;
-      const items = object.list ?? object.$values ?? object.$entries;
-      const size = Array.isArray(items) ? items.length : undefined;
-      preview = type ? (size === undefined ? type : `${type} (${size})`) : (JSON.stringify(value) ?? "");
-    } else {
-      preview = String(value);
-    }
-    preview = sanitizeRedisDisplayText(preview);
-    if (preview.length > 384) preview = `${preview.slice(0, 384)}…`;
-  }
+  const clean = parseCleanJavaJson(decodeRedisBlob(blob));
+  const preview = clean == null ? null : clean.length > 384 ? `${clean.slice(0, 384)}…` : clean;
   javaPreviewCache.set(blob, preview);
   return preview ?? redisBlobDisplayPreview(blob);
 }

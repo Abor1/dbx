@@ -8881,6 +8881,7 @@ export default withEnglishFallback({
     gzipBadgeTitle: "Gzip 压缩 — 点击查看解压内容",
     detectedBadgeTitle: "检测到的数据格式",
     detectedJavaSerialized: "Java 序列化",
+    cleanJson: "纯净 JSON",
     detectedPickle: "Pickle 序列化",
     detectedMsgpack: "Msgpack 序列化",
     detectedPhpSerialized: "PHP 序列化",

@@ -8915,6 +8915,7 @@ export default {
     gzipBadgeTitle: "Gzip compressed — click to view decompressed content",
     detectedBadgeTitle: "Detected data format",
     detectedJavaSerialized: "Java serialized",
+    cleanJson: "Clean JSON",
     detectedPickle: "Pickle serialized",
     detectedMsgpack: "Msgpack serialized",
     detectedPhpSerialized: "PHP serialized",

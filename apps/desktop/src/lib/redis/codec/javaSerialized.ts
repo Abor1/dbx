@@ -78,6 +78,48 @@ export function parseJavaSerializedDetail(bytes: Uint8Array): RedisJavaSerialize
   }
 }
 
+export function parseCleanJavaJson(bytes: Uint8Array): string | null {
+  if (!isJavaSerialized(bytes)) return null;
+  try {
+    const contents = new JavaSerializationParser(bytes).parseContents();
+    if (!contents.length) return null;
+    const ancestors = new WeakSet<object>();
+    let remaining = 25_000;
+    function project(value: unknown): unknown {
+      if (--remaining < 0) throw new Error("JSON projection limit exceeded");
+      if (typeof value === "bigint") return value.toString();
+      if (value == null || typeof value !== "object") return value;
+      if (value instanceof String) return value.toString();
+      if (value instanceof Uint8Array) return Array.from(value);
+      if (ancestors.has(value)) return null;
+      ancestors.add(value);
+      try {
+        if (Array.isArray(value)) return value.map(project);
+        if (value instanceof Set) return Array.from(value, project);
+        if (value instanceof Map) {
+          const entries = Array.from(value);
+          return entries.every(([key]) => typeof key === "string") ? Object.fromEntries(entries.map(([key, item]) => [key, project(item)])) : entries.map(([key, item]) => ({ key: project(key), value: project(item) }));
+        }
+        const fields = value as JavaObjectValue;
+        const name = getJavaClassDescriptor(value)?.name;
+        if ((name === "java.util.ArrayList" || name === "java.util.ArrayDeque") && Array.isArray(fields.list)) return project(fields.list);
+        if (fields.map instanceof Map && ["java.util.HashMap", "java.util.LinkedHashMap", "java.util.Hashtable", "java.util.EnumMap"].includes(name ?? "")) return project(fields.map);
+        if (fields.set instanceof Set && (name === "java.util.HashSet" || name === "java.util.LinkedHashSet")) return project(fields.set);
+        return Object.fromEntries(
+          Object.entries(fields)
+            .filter(([key]) => key !== "@")
+            .map(([key, item]) => [key, project(item)]),
+        );
+      } finally {
+        ancestors.delete(value);
+      }
+    }
+    return JSON.stringify(project(contents.length === 1 ? contents[0] : contents)) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export function isJavaSerialized(bytes: Uint8Array): boolean {
   return bytes.length >= 4 && bytes[0] === 0xac && bytes[1] === 0xed && bytes[2] === 0x00 && bytes[3] === 0x05;
 }

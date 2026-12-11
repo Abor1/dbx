@@ -171,21 +171,22 @@ function clickCopy(selector: string) {
 
 it("switches the hash table between raw and Java-decoded values without opening detail", async () => {
   const hash = hashValue();
-  hash.data.items.push({ field: blob("activityTime"), value: blob(atob("rO0ABXQAATg="), "binary") });
+  hash.data.items.push({ field: blob("PLAT_FILL_TYPE"), value: blob(atob("rO0ABXNyABNqYXZhLnV0aWwuQXJyYXlMaXN0eIHSHZnHYZ0DAAFJAARzaXpleHAAAAABdwQAAAABc3IAEERieEZpeHR1cmUkRW50cnka6nh+RRNePAIAAkwABWxhYmVsdAASTGphdmEvbGFuZy9TdHJpbmc7TAAFdmFsdWVxAH4AA3hwdAAJbm9wYWRkaW5ncQB+AAV4"), "binary") });
   mocks.redisGetValue.mockResolvedValue(hash);
   mountViewer();
   await settle();
 
   const values = () => Array.from(document.querySelectorAll("[data-redis-value-row]"), (row) => row.children[1]?.textContent);
   expect(values()).toContain("S");
-  expect(values()).not.toContain("8");
+  const json = '[{"label":"nopadding","value":"nopadding"}]';
+  expect(values()).not.toContain(json);
   clickCopy("[data-redis-hash-java-preview]");
   await settle();
-  expect(values()).toEqual(expect.arrayContaining(["S", "8"]));
+  expect(values()).toEqual(expect.arrayContaining(["S", json]));
   expect(document.querySelector("[data-redis-member-utf8-viewer]")).toBeNull();
   clickCopy("[data-redis-hash-java-preview]");
   await settle();
-  expect(values()).not.toContain("8");
+  expect(values()).not.toContain(json);
 });
 
 describe("Redis hash row copy menu", () => {

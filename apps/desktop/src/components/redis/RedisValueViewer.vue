@@ -73,6 +73,7 @@ import {
 import { buildRedisKeyCsv, buildRedisKeyJson, fetchFullRedisValue, isRedisExportAbort, REDIS_FULL_EXPORT_MAX_ITEMS, RedisExportLimitError, redisExportFileNameSuffix, redisPagedItemCount, type RedisExportScope, type RedisExportSummary } from "@/lib/redis/redisExport";
 import { saveTextFile } from "@/lib/export/saveTextFile";
 import { decompressRedisValue, decodeBase64RedisValue, decodePickle, decodeProtobuf, isGzipMagic, type RedisDecompressAlgorithm } from "@/lib/redis/codec";
+import { parseCleanJavaJson } from "@/lib/redis/codec/javaSerialized";
 import { nextRedisSearchMatchIndex, REDIS_VALUE_SEARCH_MATCH_LIMIT, redisValueSearchStatus } from "@/lib/redis/redisValueSearch";
 import TextContentSearchBar from "@/components/common/TextContentSearchBar.vue";
 import RedisHorizontalScrollbar from "@/components/redis/RedisHorizontalScrollbar.vue";
@@ -644,7 +645,15 @@ const stringDecodedText = computed<string | null>(() => {
   return null;
 });
 
+const showMemberCleanJson = ref(false);
+const memberCleanJson = computed(() => {
+  if (memberValueCodec.value !== "javaserialize" || !isRedisBlob(selectedMemberRaw.value)) return null;
+  return parseCleanJavaJson(decodeRedisBlob(selectedMemberRaw.value));
+});
+const memberCleanJsonText = computed(() => (memberCleanJson.value == null ? null : formatJsonSource(memberCleanJson.value, 2)));
+
 const memberDecodedText = computed<string | null>(() => {
+  if (showMemberCleanJson.value && memberCleanJsonText.value != null) return memberCleanJsonText.value;
   const structured = activeStructuredMemberDetail.value;
   if (structured) return structuredViewText(structured.value, structured.formattedText, memberValueView.value);
   if (memberValueCodec.value === "base64") {
@@ -1700,6 +1709,7 @@ function setStringValueCodec(codec: RedisValueCodec) {
 }
 
 function setMemberValueFormat(format: RedisValueFormat) {
+  showMemberCleanJson.value = false;
   if (memberValueView.value === "json" && format !== "json" && selectedMemberDetail.value.json && memberEditValue.value === memberJsonDraftBaseline.value) {
     memberEditValue.value = selectedMemberDetail.value.rawText;
     // Mirror string drafts: a clean leave from JSON must drop the pretty baseline
@@ -1724,6 +1734,7 @@ function setMemberValueFormat(format: RedisValueFormat) {
 }
 
 function setMemberValueCodec(codec: RedisValueCodec) {
+  showMemberCleanJson.value = false;
   memberPluginCodecView.value = false;
   memberValueCodec.value = codec;
   rememberRedisValueCodec(codec);
@@ -2458,6 +2469,7 @@ function viewMember(title: string, value: unknown, context: RedisMemberContext, 
 
 function handleMemberDetailOpenChange(open: boolean) {
   showMemberDetail.value = open;
+  if (!open) showMemberCleanJson.value = false;
   if (!open) {
     isEditingMember.value = false;
   }
@@ -4371,18 +4383,23 @@ useUpdateBlocker(() => (hasUnsavedRedisDraft.value || editingTtl.value || saving
           <div v-if="!memberPluginCodecView" class="flex h-9 items-center gap-2 border-b px-5 text-xs">
             <span class="shrink-0 text-muted-foreground">{{ t("redis.viewRowLabel") }}</span>
             <RedisHorizontalScrollbar>
-              <Button
-                v-for="format in REDIS_VALUE_FORMAT_DISPLAY_ORDER"
-                :key="format"
-                variant="ghost"
-                size="sm"
-                class="h-6 shrink-0 rounded-[5px] px-2 text-xs"
-                :class="{ 'bg-background shadow-sm': memberValueView === format }"
-                :disabled="!canRenderMemberValueView(format)"
-                @click="setMemberValueFormat(format)"
-              >
-                {{ redisFormatLabel(format, selectedMemberDetail.rawLabel) }}
-              </Button>
+              <template v-for="format in REDIS_VALUE_FORMAT_DISPLAY_ORDER" :key="format">
+                <Button variant="ghost" size="sm" class="h-6 shrink-0 rounded-[5px] px-2 text-xs" :class="{ 'bg-background shadow-sm': !showMemberCleanJson && memberValueView === format }" :disabled="!canRenderMemberValueView(format)" @click="setMemberValueFormat(format)">
+                  {{ redisFormatLabel(format, selectedMemberDetail.rawLabel) }}
+                </Button>
+                <Button
+                  v-if="memberCleanJson !== null && format === 'json'"
+                  data-redis-member-clean-json
+                  variant="ghost"
+                  size="sm"
+                  class="h-6 shrink-0 rounded-[5px] px-2 text-xs"
+                  :aria-pressed="showMemberCleanJson"
+                  :class="{ 'bg-background shadow-sm': showMemberCleanJson }"
+                  @click="showMemberCleanJson = true"
+                >
+                  {{ t("redis.cleanJson") }}
+                </Button>
+              </template>
             </RedisHorizontalScrollbar>
             <span class="flex-1" />
             <div v-if="memberValueView === 'json' && selectedMemberDetail.json && memberValueCodec === 'none'" class="flex shrink-0 overflow-hidden rounded-md border bg-muted/20 p-0.5">
@@ -4391,6 +4408,7 @@ useUpdateBlocker(() => (hasUnsavedRedisDraft.value || editingTtl.value || saving
             </div>
           </div>
           <RedisPluginCodecView v-if="memberPluginCodecView" :raw-base64="selectedMemberDetail.base64Text" :context="pluginCodecContext" />
+          <RedisJsonEditor v-else-if="showMemberCleanJson && memberCleanJsonText !== null" :model-value="memberCleanJsonText" read-only presentation="viewer" class="min-h-0 flex-1" :word-wrap="redisJsonWordWrap" />
           <RedisJsonEditor
             :search-highlights="memberSearchHighlights"
             v-else-if="isEditingHashJson"
