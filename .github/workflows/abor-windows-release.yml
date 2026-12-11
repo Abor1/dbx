@@ -1,0 +1,108 @@
+name: Abor Windows Release
+
+on:
+  push:
+    branches: ["release/abor/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  windows-x64:
+    if: github.repository == 'Abor1/dbx'
+    runs-on: windows-2022
+    timeout-minutes: 150
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: pnpm/action-setup@v6
+      - uses: dtolnay/rust-toolchain@1.97.1
+        with:
+          targets: x86_64-pc-windows-msvc
+      - uses: swatinem/rust-cache@v2
+      - name: Apply fork version
+        id: version
+        shell: pwsh
+        run: |
+          $tag = $env:GITHUB_REF_NAME -replace '^release/abor/', ''
+          $base = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ($tag -notmatch '^v(\d+\.\d+\.\d+)-abor\.[1-9]\d*$' -or $Matches[1] -ne $base) {
+            throw "Release branch must end in v$base-abor.N"
+          }
+          node .github/scripts/set-release-version.mjs $tag
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+      - run: pnpm install --frozen-lockfile
+      - name: Build Windows x64 NSIS installer
+        env:
+          CXXFLAGS: /std:c++17 /EHsc
+          CARGO_INCREMENTAL: '0'
+          RUSTFLAGS: -C link-arg=/STACK:8388608
+        run: pnpm tauri build --target x86_64-pc-windows-msvc --bundles nsis --config src-tauri/tauri.abor.conf.json --ci
+      - name: Verify and stage files
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          $root = 'target/x86_64-pc-windows-msvc/release'
+          $exe = Join-Path $root dbx.exe
+          ./.github/scripts/assert-windows-stack-reserve.ps1 -BinaryPath $exe
+          $installers = @(Get-ChildItem "$root/bundle/nsis" -Filter *.exe -File)
+          if ($installers.Count -ne 1 -or $installers[0].Length -eq 0) { throw 'Expected one nonempty NSIS installer' }
+          New-Item -ItemType Directory -Path release-assets, portable | Out-Null
+          Copy-Item $installers[0].FullName "release-assets/DBX-$env:RELEASE_TAG-windows-x64-setup.exe"
+          Copy-Item $exe portable/DBX.exe
+          Copy-Item LICENSE, NOTICE portable/
+          New-Item -ItemType File portable/portable.dbx | Out-Null
+          $zip = "release-assets/DBX-$env:RELEASE_TAG-windows-x64-portable.zip"
+          Compress-Archive -Path portable/* -DestinationPath $zip
+          Expand-Archive $zip -DestinationPath portable-verify
+          if ((Get-FileHash $exe).Hash -ne (Get-FileHash portable-verify/DBX.exe).Hash -or !(Test-Path portable-verify/portable.dbx)) {
+            throw 'Portable ZIP verification failed'
+          }
+          Get-ChildItem release-assets -File | ForEach-Object {
+            "$( (Get-FileHash $_.FullName).Hash.ToLowerInvariant() )  $($_.Name)"
+          } | Set-Content release-assets/SHA256SUMS.txt -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64-release
+          path: release-assets/*
+          if-no-files-found: error
+
+  publish:
+    needs: windows-x64
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-x64-release
+          path: release-assets
+      - name: Verify and publish exact build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.windows-x64.outputs.tag }}
+        shell: bash
+        run: |
+          (cd release-assets && sha256sum --check SHA256SUMS.txt)
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "Release $RELEASE_TAG already exists" >&2
+            exit 1
+          fi
+          if git ls-remote --exit-code origin "refs/tags/$RELEASE_TAG" >/dev/null; then
+            echo "Tag $RELEASE_TAG already exists" >&2
+            exit 1
+          else
+            status=$?
+            if [ "$status" -ne 2 ]; then exit "$status"; fi
+          fi
+          gh release create "$RELEASE_TAG" release-assets/* --target "$GITHUB_SHA" \
+            --title "DBX $RELEASE_TAG · Windows x64" --prerelease --latest=false \
+            --notes-file "docs/abor-releases/$RELEASE_TAG.md"
+          gh release view "$RELEASE_TAG" --json url,tagName,isDraft,isPrerelease,assets

@@ -1,0 +1,12 @@
+{
+  "productName": "DBX Abor",
+  "identifier": "com.dbx.abor",
+  "bundle": {
+    "createUpdaterArtifacts": false,
+    "targets": ["nsis"]
+  },
+  "plugins": {
+    "deep-link": { "desktop": { "schemes": ["dbx-abor"] } },
+    "updater": { "endpoints": [] }
+  }
+}

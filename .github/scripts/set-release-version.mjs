@@ -6,9 +6,9 @@ import { fileURLToPath } from "node:url";
 
 const tag = process.argv[2] || "";
 const root = resolve(process.argv[3] || fileURLToPath(new URL("../..", import.meta.url)));
-const match = /^v(\d+\.\d+\.\d+)(-beta\.\d{8}\.\d+)?$/.exec(tag);
+const match = /^v(\d+\.\d+\.\d+)(-beta\.\d{8}\.\d+|-abor\.[1-9]\d*)?$/.exec(tag);
 if (!match) {
-  console.error("Usage: set-release-version.mjs <vX.Y.Z[ -beta.YYYYMMDD.N]> [repository_root]");
+  console.error("Usage: set-release-version.mjs <vX.Y.Z[-beta.YYYYMMDD.N|-abor.N]> [repository_root]");
   process.exit(1);
 }
 
