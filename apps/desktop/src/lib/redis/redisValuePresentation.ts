@@ -133,6 +133,34 @@ export function redisBlobDisplayPreview(blob: RedisBlob): string {
   return `${sanitizeRedisDisplayText(text ?? escapeRedisBytes(bytes))}…`;
 }
 
+const javaPreviewCache = new WeakMap<RedisBlob, string | null>();
+
+export function redisHashValuePreview(blob: RedisBlob, decodeJava: boolean): string {
+  // Bound the work done for a cell; larger values can still be opened in detail.
+  const encoded = blob.raw_base64;
+  if (!decodeJava || !encoded.startsWith("rO0AB") || encoded.length > 16_384) return redisBlobDisplayPreview(blob);
+  if (javaPreviewCache.has(blob)) return javaPreviewCache.get(blob) ?? redisBlobDisplayPreview(blob);
+
+  const detail = parseJavaSerializedDetail(decodeRedisBlob(blob));
+  let preview: string | null = null;
+  if (detail) {
+    const value = detail.value;
+    if (value !== null && typeof value === "object") {
+      const object = value as Record<string, unknown>;
+      const type = typeof object.$class === "string" ? object.$class.slice(object.$class.lastIndexOf(".") + 1) : undefined;
+      const items = object.list ?? object.$values ?? object.$entries;
+      const size = Array.isArray(items) ? items.length : undefined;
+      preview = type ? (size === undefined ? type : `${type} (${size})`) : (JSON.stringify(value) ?? "");
+    } else {
+      preview = String(value);
+    }
+    preview = sanitizeRedisDisplayText(preview);
+    if (preview.length > 384) preview = `${preview.slice(0, 384)}…`;
+  }
+  javaPreviewCache.set(blob, preview);
+  return preview ?? redisBlobDisplayPreview(blob);
+}
+
 export function formatRedisMemberDetail(value: unknown, options: RedisMemberDetailOptions = {}): RedisMemberDetail {
   if (isRedisBlob(value)) return formatRedisBlobDetail(value, options);
 

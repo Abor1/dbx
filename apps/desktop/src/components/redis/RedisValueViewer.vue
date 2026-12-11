@@ -46,7 +46,7 @@ import {
   isRedisJsonContainerValue,
   parseRedisJsonDetail,
   REDIS_VALUE_FORMAT_DISPLAY_ORDER,
-  redisBlobDisplayPreview,
+  redisHashValuePreview,
   redisBlobText,
   redisJsonValueText,
   normalizeRedisJsonDraft,
@@ -427,6 +427,7 @@ function handleDocumentVisibilityChange() {
   startRefreshTimers();
 }
 
+const hashJavaPreview = ref(false);
 const hashSortBy = ref<"field" | "value" | null>(null);
 const hashSortDir = ref<"asc" | "desc">("asc");
 const zsetSortDir = ref<"asc" | "desc">("asc");
@@ -3722,6 +3723,9 @@ useUpdateBlocker(() => (hasUnsavedRedisDraft.value || editingTtl.value || saving
         <div class="flex items-center gap-2 px-4 py-1.5 border-b shrink-0">
           <span class="text-xs text-muted-foreground shrink-0">{{ collectionCountLabel("fields", hashCollectionRows.length, activeCollectionSearchQuery ? null : collectionTotal) }}</span>
           <span class="flex-1" />
+          <Button data-redis-hash-java-preview size="sm" :variant="hashJavaPreview ? 'secondary' : 'outline'" :aria-pressed="hashJavaPreview" class="h-6 shrink-0 text-xs" @click="hashJavaPreview = !hashJavaPreview">
+            {{ t("redis.detectedJavaSerialized") }}
+          </Button>
           <Input v-model="newField" class="h-6 w-24 text-xs" :placeholder="t('redis.fieldPlaceholder')" />
           <Input v-model="newValue" class="h-6 w-32 text-xs" :placeholder="t('redis.valuePlaceholder')" @keydown.enter="hashSet" />
           <Button variant="ghost" size="sm" class="h-6 text-xs" @click="hashSet"><Plus class="w-3 h-3 mr-1" />{{ t("redis.setAction") }}</Button>
@@ -3755,7 +3759,7 @@ useUpdateBlocker(() => (hasUnsavedRedisDraft.value || editingTtl.value || saving
               @click="viewMember(formatValue(row.value.field), row.value.value, { kind: 'hash', field: redisBlobText(row.value.field), canEdit: redisBlobText(row.value.field) != null && canEditRedisMemberDetail('hash', row.value.value) })"
             >
               <div class="px-3 py-1.5 text-blue-500 truncate border-r">{{ formatValue(row.value.field) }}</div>
-              <div class="px-3 py-1.5 truncate text-muted-foreground">{{ redisBlobDisplayPreview(row.value.value) }}</div>
+              <div class="px-3 py-1.5 truncate text-muted-foreground">{{ redisHashValuePreview(row.value.value, hashJavaPreview) }}</div>
               <div v-if="hashFieldTtlSupported" class="px-2 py-1 flex items-center min-w-0">
                 <Button
                   v-if="redisBlobText(row.value.field) && row.value.field_ttl !== undefined"

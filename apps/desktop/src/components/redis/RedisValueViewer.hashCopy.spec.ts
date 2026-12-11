@@ -117,8 +117,8 @@ async function settle() {
   await nextTick();
 }
 
-function blob(text: string) {
-  return { raw_base64: btoa(text), encoding: "utf8" as const };
+function blob(text: string, encoding: "utf8" | "binary" = "utf8") {
+  return { raw_base64: btoa(text), encoding };
 }
 
 function hashValue() {
@@ -168,6 +168,25 @@ function clickCopy(selector: string) {
   expect(button).not.toBeNull();
   button!.click();
 }
+
+it("switches the hash table between raw and Java-decoded values without opening detail", async () => {
+  const hash = hashValue();
+  hash.data.items.push({ field: blob("activityTime"), value: blob(atob("rO0ABXQAATg="), "binary") });
+  mocks.redisGetValue.mockResolvedValue(hash);
+  mountViewer();
+  await settle();
+
+  const values = () => Array.from(document.querySelectorAll("[data-redis-value-row]"), (row) => row.children[1]?.textContent);
+  expect(values()).toContain("S");
+  expect(values()).not.toContain("8");
+  clickCopy("[data-redis-hash-java-preview]");
+  await settle();
+  expect(values()).toEqual(expect.arrayContaining(["S", "8"]));
+  expect(document.querySelector("[data-redis-member-utf8-viewer]")).toBeNull();
+  clickCopy("[data-redis-hash-java-preview]");
+  await settle();
+  expect(values()).not.toContain("8");
+});
 
 describe("Redis hash row copy menu", () => {
   it("copies the value from the main button without opening the member detail", async () => {
