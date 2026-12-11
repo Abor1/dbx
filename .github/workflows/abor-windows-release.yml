@@ -3,6 +3,7 @@ name: Abor Windows Release
 on:
   push:
     branches: ["release/abor/**"]
+  workflow_dispatch:
 
 permissions:
   contents: read
